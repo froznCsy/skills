@@ -275,18 +275,82 @@ def convert_lxcat_file(input_path: str, output_path: str) -> str:
 # COMSOL chemistry file generation
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Heavy-species transport parameters (Lennard-Jones / Stockmayer)
+# --------------------------------------------------------------------------
+# COMSOL Species node requires for each heavy species: Mw (kg/mol) | sigma (m) |
+# epsilon/kB (K) | dipole (C·m). sigma/epsilon/dipole are the Lennard-Jones
+# (polar species -> Stockmayer) parameters Chapman-Enskog uses to compute
+# heavy-particle diffusivity/mobility.
+# Source systems: Kee/FFCM-2 (matches COMSOL preset, anchored by Ar screenshot),
+# Svehla/Poling, Cressault 2022 (fluorocarbon radicals), NIST CCCBDB /
+# Kirchhoff & Lide 1973 (dipoles). FULL methodology, source hierarchy and
+# pitfalls -> references/transport_params_methodology.md
+# Table units: sigma = m, epsilon_over_kB = K, dipole = C·m.
+_TRANSPORT_DB = {
+    # name        : (sigma_m,    epsilon_kB_K, dipole_Cm)
+    'Ar':   (3.330e-10, 136.5, 0.0),
+    'C':    (3.298e-10, 71.40, 0.0),
+    'F':    (2.968e-10, 112.6, 0.0),
+    'CF4':  (4.662e-10, 134.0, 0.0),
+    'F2':   (3.357e-10, 112.6, 0.0),
+    'CF3':  (4.300e-10, 134.0, 7.338e-31),   # dipole ~0.22 D (NIST CCCBDB)
+    'CF2':  (3.977e-10, 108.0, 1.564e-30),   # dipole 0.469 D (Kirchhoff & Lide 1973)
+    'CF':   (3.635e-10, 94.2,  2.151e-30),   # dipole 0.645 D (NIST CCCBDB)
+}
+# Ions / electronically excited states inherit the NEUTRAL PARENT's transport
+# params (COMSOL convention: Coulomb interaction handled via charge + field,
+# not via L-J). This is a convention, NOT an estimate.
+_NEUTRAL_PARENT = {
+    'CF4+': 'CF4', 'CF3+': 'CF3', 'CF2+': 'CF2', 'CF+': 'CF', 'C+': 'C', 'F+': 'F',
+    'CF3-': 'CF3', 'CF2-': 'CF2', 'CF-': 'CF', 'F-': 'F',
+    'Ar+': 'Ar', 'Arx': 'Ar', 'Cx': 'C',
+    'CF4v24': 'CF4', 'CF4v13': 'CF4', 'CF4x8p0': 'CF4', 'CF4x12p5': 'CF4',
+    'Fx2p43p': 'F', 'Fx2p41d': 'F',
+}
+
+
+def _resolve_transport(name: str, sp: Dict) -> tuple:
+    """Resolve (sigma_m, epsilon_kB_K, dipole_Cm) for one species.
+
+    Priority: (1) explicit dict keys lj_sigma/lj_epsilon/dipole;
+    (2) built-in _TRANSPORT_DB; (3) neutral-parent inheritance for
+    ions/excited states; (4) generic charge-strip fallback;
+    (5) hard-coded placeholder + loud warning (LAST RESORT only).
+    """
+    if 'lj_sigma' in sp:  # explicit per-species values win
+        return (sp['lj_sigma'], sp.get('lj_epsilon', 100.0), sp.get('dipole', 0.0))
+    if name in _TRANSPORT_DB:
+        return _TRANSPORT_DB[name]
+    parent = _NEUTRAL_PARENT.get(name)
+    if parent and parent in _TRANSPORT_DB:
+        return _TRANSPORT_DB[parent]
+    stripped = re.sub(r'[+\-]+$', '', name)  # generic: strip trailing charge(s)
+    if stripped in _TRANSPORT_DB:
+        return _TRANSPORT_DB[stripped]
+    # ⚠️ last-resort placeholder — must NOT remain in a deliverable
+    print(f'⚠️ [transport] 物种 {name} 无输运参数，回退占位默认值 '
+          f'(σ=3.0e-10, ε/k=100, μ=0)；请在生成产物前补充真实 L-J/偶极矩值')
+    return (3.0e-10, 100.0, 0.0)
+
+
 def generate_species_block(species_list: List[Dict]) -> str:
-    """Generate SPECIES ... END block (USERDEFINED)."""
+    """Generate SPECIES ... END block (USERDEFINED).
+
+    ⚠️ Molar mass is written in kg/mol (COMSOL Mw SI unit) — do NOT multiply by
+    N_A. sigma/epsilon/dipole come from _resolve_transport (real values, never
+    silent placeholders — see references/transport_params_methodology.md).
+    """
     lines = ['SPECIES', 'USERDEFINED']
     for sp in species_list:
         name = sp['name']
         if name == 'e':
             continue
-        molar = sp.get('molar_mass_kg', sp.get('mass', 0.01)) * 6.022e23
-        sigma = sp.get('lj_sigma', 3.0e-10)
-        eps = sp.get('lj_epsilon', 100.0)
-        dipole = sp.get('dipole', 0.0)
-        lines.append(f'{name}  !  {molar:.5e} {sigma:.4e} {eps:.4f} {dipole:.3f}')
+        # Mw in kg/mol (NOT N_A*Mw — COMSOL reads kg/mol directly)
+        molar = sp.get('molar_mass_kg', sp.get('mass', 0.01))
+        sigma, eps, dipole = _resolve_transport(name, sp)
+        # dipole uses :.3e — :.3f would truncate ~1e-30 C·m to 0.000 (old bug)
+        lines.append(f'{name}  !  {molar:.5e} {sigma:.4e} {eps:.4f} {dipole:.3e}')
     lines.append('END')
     return '\n'.join(lines)
 

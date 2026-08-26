@@ -168,6 +168,42 @@ CSE_PROFILES = {
         # Seed hints ONLY -- user MUST confirm inclusion (gate G3).
         'secondary_hints': ['NF2F', 'N2F4', 'NF4+', 'F3+', 'H3+', 'HF'],
     },
+    'CF4': {
+        'parent': 'CF4',
+        # progressive F stripping -> bare atoms; standard fluorocarbon decomposition family
+        'fragment_family': ['CF3', 'CF2', 'CF', 'C', 'F'],
+        # recombination product of the F fragment; kept in core scope
+        'recombination': ['F2'],
+        # max reachable cation charge (cap for multi-step ionization)
+        'max_charge': {'CF4': 4, 'CF3': 3, 'CF2': 3, 'CF': 3, 'C': 4, 'F': 1, 'F2': 2},
+        # electron affinity (eV); bound negative ion exists ONLY if EA > 0.
+        # F is strongly electronegative (EA=3.40 eV) -> bound F-.
+        # CF4 is a weak-EA parent -> attaches dissociatively (see dissoc_attach).
+        # CF3/CF2/CF have positive EA in the literature -> bound anions.
+        'electron_affinity': {'F': 3.401, 'CF3': 1.9, 'CF2': 1.7, 'CF': 1.3, 'C': 1.263,
+                              'CF4': -0.5, 'F2': -3.0},
+        # dissociative attachment of weak-EA parent (CF4) -> fragment anions
+        'dissoc_attach': {'CF4': [('F-', 'CF3'), ('CF3-', 'F')]},
+        # ====================================================================
+        # DISSOCIATIVE CHANNELS (MF bug fix) -- see SiH4 block comment above.
+        # For CF4 the dominant electron-impact dissociation produces CF3 / CF2
+        # radicals (and ultimately C + F). These are FIRST-CLASS retrieval
+        # targets and MUST be explicitly enumerated and searched, not merely
+        # implied by the parent's ionization/attachment products.
+        # ====================================================================
+        'dissoc_excite': {
+            'CF4': [('CF3', 'F'), ('CF2', 'F2'), ('CF', 'F2+F'), ('C', 'F2+F2'), ('F', 'CF3')],
+        },
+        'dissoc_ionize': {
+            'CF4': [('CF3+', 'F'), ('CF2+', 'F2'), ('CF+', 'F2+F'), ('C+', 'F2+F2'), ('F+', 'CF3')],
+        },
+        # surface-adsorbed species (CF4 is a fluorocarbon etch gas; F-driven
+        # etching leaves F / CFx adsorbates and a fluorinated film on walls)
+        'surface': ['sF', 'sCF3', 'sCF2', 'sCF', 'sC', 'aCF'],
+        # Re-synthesis / ion-molecule products NOT direct fragments of CF4.
+        # Seed hints ONLY -- user MUST confirm inclusion (gate G3).
+        'secondary_hints': ['CF4+', 'CF3F', 'C2F6', 'C2F4', 'F3+', 'CF5+', 'COF2', 'CO'],
+    },
 }
 
 
